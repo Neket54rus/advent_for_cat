@@ -1,0 +1,14 @@
+node_modules/
+dist/
+server/dist/
+web/dist/
+.env
+.env.*
+!.env.example
+content/content.json
+data/
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+Thumbs.db
