@@ -115,14 +115,15 @@ export class AdventDb {
       .run(day, updatedAtIso);
   }
 
-  upsertSubscriber(tgId: number, startedAtIso: string): void {
-    this.db
+  upsertSubscriber(tgId: number, startedAtIso: string): boolean {
+    const res = this.db
       .prepare(
         `INSERT INTO subscribers (tg_id, started_at)
          VALUES (?, ?)
          ON CONFLICT(tg_id) DO NOTHING`,
       )
       .run(tgId, startedAtIso);
+    return res.changes > 0;
   }
 
   isSubscriber(tgId: number): boolean {

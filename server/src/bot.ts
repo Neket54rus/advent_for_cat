@@ -42,7 +42,18 @@ export function createBot(deps: {
 
   bot.command('start', async (ctx) => {
     if (ctx.from) {
-      db.upsertSubscriber(ctx.from.id, new Date(getNow()).toISOString());
+      const isNew = db.upsertSubscriber(ctx.from.id, new Date(getNow()).toISOString());
+      if (ctx.from.id !== config.adminTgId) {
+        const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') || 'Без имени';
+        const handle = ctx.from.username ? `@${ctx.from.username}` : 'без username';
+        const isOwner = ctx.from.id === config.ownerTgId;
+        const who = isOwner ? '💖 Кошечка' : isNew ? '👀 Новый гость' : '👀 Гость';
+        const suffix = isNew ? '' : ' (повторно)';
+        safeSend(
+          config.adminTgId,
+          `${who} запустил(а) бота${suffix}:\n${name} (${handle}, id: ${ctx.from.id})`,
+        );
+      }
     }
     await ctx.reply('✨ Адвент-календарь ждёт тебя! Нажми кнопку ниже, чтобы открыть:', {
       reply_markup: webAppKeyboard(),
