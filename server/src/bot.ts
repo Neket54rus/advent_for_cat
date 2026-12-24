@@ -140,6 +140,11 @@ export function createBot(deps: {
   const notifier: Notifier = {
     notifyOpened(day, title) {
       safeSend(config.adminTgId, `🎁 Она открыла день ${day}: ${title}`);
+      const guestText = `🎁 Кошечка открыла подарок ${24 + day} декабря! Загляни посмотреть 👀`;
+      for (const tgId of db.getSubscriberIds()) {
+        if (tgId === config.ownerTgId || tgId === config.adminTgId) continue;
+        safeSend(tgId, guestText, true);
+      }
     },
     notifyActivation(title, date, prevDate) {
       safeSend(config.adminTgId, formatActivationMessage(title, date, prevDate));

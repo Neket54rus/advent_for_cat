@@ -133,6 +133,13 @@ export class AdventDb {
     return Boolean(row);
   }
 
+  getSubscriberIds(): number[] {
+    const rows = this.db
+      .prepare('SELECT tg_id FROM subscribers')
+      .all() as { tg_id: number }[];
+    return rows.map((r) => r.tg_id);
+  }
+
   getNotifiedDays(): Set<number> {
     const rows = this.db
       .prepare('SELECT day FROM notified')
