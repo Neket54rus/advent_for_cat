@@ -1,7 +1,7 @@
 import { Bot, InlineKeyboard } from 'grammy';
 import { computeDoorState, formatActivationMessage, PARTNER_DATE, type Notifier } from './app.js';
 import type { Config } from './config.js';
-import type { LoadedContent } from './content.js';
+import type { LoadedContent, LoadedDay } from './content.js';
 import type { AdventDb } from './db.js';
 import type { ReminderPayload } from './scheduler.js';
 import { formatDateRu, isValidDateString, todayInTz } from './time.js';
@@ -85,9 +85,36 @@ export function applyAdminDate(params: {
     return { ok: true, day: dayNum, title: day.title, date, prevDate }
 }
 
+export function formatDoorUnlockedMessage(
+  dueDays: readonly Pick<LoadedDay, 'day' | 'date'>[],
+  totalDays: number,
+): string {
+  const last = dueDays[dueDays.length - 1];
+  if (!last) return '🎁 Открылась новая дверца!';
+
+  if (dueDays.length > 1) {
+    if (last.day === totalDays) {
+      return `🎄✨ С наступающим! В календаре ждут новые дверцы — включая финальную (${totalDays} из ${totalDays}) 🎁`;
+    }
+    return `🎁 В календаре ждут новые дверцы (день ${last.day} из ${totalDays}) ✨`;
+  }
+
+  const dateLabel = formatDateRu(last.date);
+  if (last.day === 1) {
+    return `🎄 Адвент начинается! Открылась первая дверца — ${dateLabel} (1 из ${totalDays}) ✨`;
+  }
+  if (last.day === totalDays) {
+    return `🎄✨ С наступающим! Открылась финальная дверца — ${dateLabel} (${totalDays} из ${totalDays}) 🎁`;
+  }
+  if (last.day === totalDays - 1) {
+    return `✨ Открылась дверца ${dateLabel} (день ${last.day} из ${totalDays}) — до финала остался один день!`;
+  }
+  return `🎁 Открылась дверца ${dateLabel} (день ${last.day} из ${totalDays}) ✨`;
+}
+
 export interface AdventBotHandle {
   notifier: Notifier;
-  notifyOwnerDoorUnlocked(): Promise<boolean>;
+  notifyOwnerDoorUnlocked(dueDays: LoadedDay[]): Promise<boolean>;
   notifyActivationReminder(payload: ReminderPayload): Promise<boolean>;
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -358,10 +385,11 @@ export function createBot(deps: {
 
   return {
     notifier,
-    async notifyOwnerDoorUnlocked(): Promise<boolean> {
+    async notifyOwnerDoorUnlocked(dueDays: LoadedDay[]): Promise<boolean> {
       if (!db.isSubscriber(config.ownerTgId)) return false;
+      const text = formatDoorUnlockedMessage(dueDays, content.days.length);
       try {
-        await bot.api.sendMessage(config.ownerTgId, '🎁 Открылась новая дверца!', {
+        await bot.api.sendMessage(config.ownerTgId, text, {
           reply_markup: webAppKeyboard(),
         });
         return true;

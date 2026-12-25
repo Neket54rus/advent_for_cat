@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp, formatActivationMessage, PARTNER_DATE, type Notifier } from '../app.js';
 import { verifyInitData } from '../auth.js';
-import { applyAdminDate } from '../bot.js';
+import { applyAdminDate, formatDoorUnlockedMessage } from '../bot.js';
 import { loadConfig, type Config } from '../config.js';
 import { parseContentJson } from '../content.js';
 import { AdventDb } from '../db.js';
@@ -528,6 +528,52 @@ describe('Scheduled certificate reminders', () => {
       kind: 'day',
     });
 
+    env.db.close();
+  });
+});
+
+describe('Door unlock notification messages', () => {
+  it('formats distinct spoiler-free copy for start, middle, penultimate, finale, and multi-day catch-up', () => {
+    expect(formatDoorUnlockedMessage([{ day: 1, date: '2026-12-25' }], 7)).toContain('1 из 7');
+    expect(formatDoorUnlockedMessage([{ day: 3, date: '2026-12-27' }], 7)).toContain('день 3 из 7');
+    expect(formatDoorUnlockedMessage([{ day: 6, date: '2026-12-30' }], 7)).toContain('один день');
+    expect(formatDoorUnlockedMessage([{ day: 7, date: '2026-12-31' }], 7)).toContain('финальная');
+    expect(
+      formatDoorUnlockedMessage(
+        [
+          { day: 2, date: '2026-12-26' },
+          { day: 3, date: '2026-12-27' },
+        ],
+        7,
+      ),
+    ).toContain('день 3 из 7');
+    expect(
+      formatDoorUnlockedMessage(
+        [
+          { day: 6, date: '2026-12-30' },
+          { day: 7, date: '2026-12-31' },
+        ],
+        7,
+      ),
+    ).toContain('финальную');
+  });
+
+  it('passes due days to notifyOwnerDoorUnlocked and marks them notified', async () => {
+    const env = makeTestEnv('2026-12-25T00:00:05+07:00');
+    const batches: number[][] = [];
+    await runSchedulerTick({
+      content: env.content,
+      db: env.db,
+      tzOffset: '+07:00',
+      notifyOwnerDoorUnlocked: async (days) => {
+        batches.push(days.map((d) => d.day));
+        return true;
+      },
+      notifyActivationReminder: async () => true,
+      now: () => Date.parse('2026-12-25T00:00:05+07:00'),
+    });
+    expect(batches).toEqual([[1]]);
+    expect(env.db.getNotifiedDays().has(1)).toBe(true);
     env.db.close();
   });
 });

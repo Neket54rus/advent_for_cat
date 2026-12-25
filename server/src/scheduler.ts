@@ -1,4 +1,4 @@
-import type { LoadedContent } from './content.js';
+import type { LoadedContent, LoadedDay } from './content.js';
 import type { AdventDb, ReminderKind } from './db.js';
 import { atLocalTimeUtcMs, isValidDateString, shiftDate, todayInTz } from './time.js';
 
@@ -15,7 +15,7 @@ export interface SchedulerDeps {
   content: LoadedContent;
   db: AdventDb;
   tzOffset: string;
-  notifyOwnerDoorUnlocked: () => Promise<boolean>;
+  notifyOwnerDoorUnlocked: (days: LoadedDay[]) => Promise<boolean>;
   notifyActivationReminder: (payload: ReminderPayload) => Promise<boolean>;
   now?: () => number;
   intervalMs?: number;
@@ -30,7 +30,7 @@ export async function runSchedulerTick(deps: SchedulerDeps): Promise<void> {
     (d) => nowMs >= d.unlockAtMs && !notified.has(d.day),
   );
   if (dueDays.length > 0) {
-    const sent = await notifyOwnerDoorUnlocked();
+    const sent = await notifyOwnerDoorUnlocked(dueDays);
     if (sent) {
       for (const d of dueDays) {
         db.markNotified(d.day);
