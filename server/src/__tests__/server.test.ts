@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp, formatActivationMessage, PARTNER_DATE, type Notifier } from '../app.js';
 import { verifyInitData } from '../auth.js';
+import { applyAdminDate } from '../bot.js';
 import { loadConfig, type Config } from '../config.js';
 import { parseContentJson } from '../content.js';
 import { AdventDb } from '../db.js';
@@ -397,6 +398,47 @@ describe('PUT /api/days/:day/activation', () => {
       body: JSON.stringify({ date: PARTNER_DATE }),
     });
     expect(partnerAfterUsed.status).toBe(400);
+
+    env.db.close();
+  });
+});
+
+describe('Admin /date command logic', () => {
+  it('validates args, opened status, gift type, range, and overwrites partner choice', () => {
+    const env = makeTestEnv('2026-12-30T12:00:00+07:00');
+    const nowMs = Date.parse('2026-12-30T12:00:00+07:00');
+    const run = (rawArgs: string) =>
+      applyAdminDate({ rawArgs, content: env.content, db: env.db, nowMs, tzOffset: '+07:00' });
+
+    expect(run('1').ok).toBe(false);
+    expect(run('9 2027-01-05').ok).toBe(false);
+    expect(run('1 2027-02-29').ok).toBe(false);
+    // Unopened day
+    expect(run('1 2027-01-05').ok).toBe(false);
+
+    env.db.recordOpening(1, new Date(nowMs).toISOString());
+    env.db.recordOpening(6, new Date(nowMs).toISOString());
+
+    // Non-certificate (letter) and out-of-range dates
+    expect(run('6 2027-01-05').ok).toBe(false);
+    expect(run('1 2026-12-29').ok).toBe(false);
+    expect(run('1 2027-03-01').ok).toBe(false);
+
+    // Replaces partner choice cleanly
+    env.db.upsertActivation(1, PARTNER_DATE, new Date(nowMs).toISOString());
+    const res = run('1 2027-01-05');
+    expect(res).toEqual({
+      ok: true,
+      day: 1,
+      title: 'Сертификат на массаж',
+      date: '2027-01-05',
+      prevDate: PARTNER_DATE,
+    });
+    expect(env.db.getActivation(1)?.scheduledFor).toBe('2027-01-05');
+
+    // Rejects after certificate is marked used
+    env.db.markUsed(1, new Date(nowMs).toISOString());
+    expect(run('1 2027-01-06').ok).toBe(false);
 
     env.db.close();
   });

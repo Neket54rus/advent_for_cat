@@ -3,9 +3,57 @@ import { computeDoorState, formatActivationMessage, PARTNER_DATE, type Notifier 
 import type { Config } from './config.js';
 import type { LoadedContent } from './content.js';
 import type { AdventDb } from './db.js';
-import { formatDateRu } from './time.js';
+import { formatDateRu, isValidDateString, todayInTz } from './time.js';
 
 const EARLY_ATTEMPT_COOLDOWN_MS = 10 * 60 * 1000;
+
+export type AdminDateResult =
+  | { ok: false; error: string }
+  | { ok: true; day: number; title: string; date: string; prevDate: string | null };
+
+export function applyAdminDate(params: {
+  rawArgs: string;
+  content: LoadedContent;
+  db: AdventDb;
+  nowMs: number;
+  tzOffset: string;
+}): AdminDateResult {
+  const parts = params.rawArgs.trim().split(/\s+/).filter(Boolean);
+  if (parts.length !== 2 || !/^[1-7]$/.test(parts[0]) || !isValidDateString(parts[1])) {
+    return { ok: false, error: 'Укажи день и дату, например: /date 1 2027-01-05' };
+  }
+
+  const dayNum = Number(parts[0]);
+  const date = parts[1];
+  const day = params.content.byDay.get(dayNum);
+  if (!day || day.type !== 'certificate') {
+    return { ok: false, error: `День ${dayNum} не является сертификатом.` };
+  }
+  if (!params.db.isOpened(dayNum)) {
+    return { ok: false, error: `День ${dayNum} ещё не открыт.` };
+  }
+  if (params.db.getActivation(dayNum)?.used) {
+    return { ok: false, error: `Сертификат дня ${dayNum} уже использован.` };
+  }
+
+  const today = todayInTz(params.nowMs, params.tzOffset);
+  const effectiveMin =
+    params.content.dateRange.min === 'today'
+      ? today
+      : params.content.dateRange.min > today
+        ? params.content.dateRange.min
+        : today;
+
+  if (date < effectiveMin || date > params.content.dateRange.max) {
+    return {
+      ok: false,
+      error: `Дата должна быть в диапазоне ${effectiveMin} — ${params.content.dateRange.max}.`,
+    };
+  }
+
+  const { prevDate } = params.db.upsertActivation(dayNum, date, new Date(params.nowMs).toISOString());
+  return { ok: true, day: dayNum, title: day.title, date, prevDate };
+}
 
 export interface AdventBotHandle {
   notifier: Notifier;
@@ -99,6 +147,49 @@ export function createBot(deps: {
     }
 
     await ctx.reply(lines.join('\n'));
+  });
+
+  bot.command('date', async (ctx) => {
+    if (ctx.from?.id !== config.adminTgId) return;
+
+    const result = applyAdminDate({
+      rawArgs: ctx.match || '',
+      content,
+      db,
+      nowMs: getNow(),
+      tzOffset: config.tzOffset,
+    });
+
+    if (!result.ok) {
+      await ctx.reply(result.error);
+      return;
+    }
+
+    const formatted = formatDateRu(result.date);
+    const ownerText =
+      result.prevDate && result.prevDate !== PARTNER_DATE && result.prevDate !== result.date
+        ? `✨ Дата для «${result.title}» изменена на ${formatted}!`
+        : `✨ Дата для «${result.title}» назначена на ${formatted}!`;
+
+    let notifyNote = '';
+    if (!db.isSubscriber(config.ownerTgId)) {
+      notifyNote = ' (уведомление не отправлено — она ещё не запускала бота)';
+    } else {
+      try {
+        await bot.api.sendMessage(config.ownerTgId, ownerText, {
+          reply_markup: webAppKeyboard(),
+        });
+        notifyNote = ' Уведомление отправлено.';
+      } catch (err) {
+        console.error(
+          '[bot] failed to notify owner about date:',
+          err instanceof Error ? err.message : err,
+        );
+        notifyNote = ' (не удалось отправить уведомление)';
+      }
+    }
+
+    await ctx.reply(`📅 «${result.title}» — назначено на ${formatted}.${notifyNote}`);
   });
 
   bot.command('used', async (ctx) => {
