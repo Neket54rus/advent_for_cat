@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 
+export type ReminderKind = 'eve' | 'day';
+
 export interface ActivationRecord {
   day: number;
   scheduledFor: string | null;
@@ -37,6 +39,12 @@ export class AdventDb {
       );
       CREATE TABLE IF NOT EXISTS notified (
         day INTEGER PRIMARY KEY
+      );
+      CREATE TABLE IF NOT EXISTS reminders (
+        day INTEGER NOT NULL,
+        scheduled_for TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        PRIMARY KEY (day, scheduled_for, kind)
       );
     `);
   }
@@ -102,6 +110,9 @@ export class AdventDb {
          ON CONFLICT(day) DO UPDATE SET scheduled_for = excluded.scheduled_for, updated_at = excluded.updated_at`,
       )
       .run(day, scheduledFor, updatedAtIso);
+    this.db
+      .prepare('DELETE FROM reminders WHERE day = ? AND scheduled_for != ?')
+      .run(day, scheduledFor);
     return { prevDate: prev?.scheduledFor ?? null };
   }
 
@@ -151,11 +162,25 @@ export class AdventDb {
     this.db.prepare('INSERT OR IGNORE INTO notified (day) VALUES (?)').run(day);
   }
 
+  hasReminderSent(day: number, scheduledFor: string, kind: ReminderKind): boolean {
+    const row = this.db
+      .prepare('SELECT 1 FROM reminders WHERE day = ? AND scheduled_for = ? AND kind = ?')
+      .get(day, scheduledFor, kind);
+    return Boolean(row);
+  }
+
+  markReminderSent(day: number, scheduledFor: string, kind: ReminderKind): void {
+    this.db
+      .prepare('INSERT OR IGNORE INTO reminders (day, scheduled_for, kind) VALUES (?, ?, ?)')
+      .run(day, scheduledFor, kind);
+  }
+
   resetAll(): void {
     const tx = this.db.transaction(() => {
       this.db.prepare('DELETE FROM openings').run();
       this.db.prepare('DELETE FROM activations').run();
       this.db.prepare('DELETE FROM notified').run();
+      this.db.prepare('DELETE FROM reminders').run();
     });
     tx();
   }

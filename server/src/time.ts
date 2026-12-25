@@ -35,14 +35,27 @@ export function isValidDateString(value: string): boolean {
 }
 
 export function unlockAtUtcMs(dateStr: string, tzOffset: string): number {
+  return atLocalTimeUtcMs(dateStr, '00:00', tzOffset);
+}
+
+export function atLocalTimeUtcMs(dateStr: string, hhMm: string, tzOffset: string): number {
   if (!isValidDateString(dateStr)) {
     throw new Error(`Invalid date string: ${dateStr}`);
   }
-  const ms = Date.parse(`${dateStr}T00:00:00${tzOffset}`);
+  const ms = Date.parse(`${dateStr}T${hhMm}:00${tzOffset}`);
   if (Number.isNaN(ms)) {
-    throw new Error(`Failed to compute unlock_at for ${dateStr} ${tzOffset}`);
+    throw new Error(`Failed to compute timestamp for ${dateStr} ${hhMm} ${tzOffset}`);
   }
   return ms;
+}
+
+export function shiftDate(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
 }
 
 export function todayInTz(nowMs: number, tzOffset: string): string {

@@ -9,6 +9,7 @@ import { applyAdminDate } from '../bot.js';
 import { loadConfig, type Config } from '../config.js';
 import { parseContentJson } from '../content.js';
 import { AdventDb } from '../db.js';
+import { runSchedulerTick, type ReminderPayload } from '../scheduler.js';
 import { unlockAtUtcMs } from '../time.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -439,6 +440,93 @@ describe('Admin /date command logic', () => {
     // Rejects after certificate is marked used
     env.db.markUsed(1, new Date(nowMs).toISOString());
     expect(run('1 2027-01-06').ok).toBe(false);
+
+    env.db.close();
+  });
+});
+
+describe('Scheduled certificate reminders', () => {
+  it('sends eve and day reminders at 10:00 once, skips partner/used/same-day-late, and resets on reschedule', async () => {
+    const env = makeTestEnv('2026-12-26T12:00:00+07:00');
+    const sent: ReminderPayload[] = [];
+    let shouldSucceed = true;
+
+    const tickAt = async (iso: string) => {
+      const nowMs = Date.parse(iso);
+      await runSchedulerTick({
+        content: env.content,
+        db: env.db,
+        tzOffset: '+07:00',
+        notifyOwnerDoorUnlocked: async () => true,
+        notifyActivationReminder: async (payload) => {
+          if (!shouldSucceed) return false;
+          sent.push(payload);
+          return true;
+        },
+        now: () => nowMs,
+      });
+    };
+
+    // Day 1 scheduled for 2027-01-01 (tests year boundary -> eve is 2026-12-31)
+    env.db.recordOpening(1, '2026-12-25T10:00:00+07:00');
+    env.db.upsertActivation(1, '2027-01-01', '2026-12-25T12:00:00+07:00');
+
+    // Day 2 delegated to partner -> must never trigger
+    env.db.recordOpening(2, '2026-12-26T10:00:00+07:00');
+    env.db.upsertActivation(2, PARTNER_DATE, '2026-12-26T12:00:00+07:00');
+
+    // Day 3 used -> must never trigger
+    env.db.recordOpening(3, '2026-12-27T10:00:00+07:00');
+    env.db.upsertActivation(3, '2027-01-01', '2026-12-27T12:00:00+07:00');
+    env.db.markUsed(3, '2026-12-28T12:00:00+07:00');
+
+    // Before 10:00 on eve -> nothing
+    await tickAt('2026-12-31T09:59:59+07:00');
+    expect(sent).toHaveLength(0);
+
+    // Failed delivery at 10:00 -> not marked, retries on next tick
+    shouldSucceed = false;
+    await tickAt('2026-12-31T10:00:00+07:00');
+    expect(sent).toHaveLength(0);
+
+    shouldSucceed = true;
+    await tickAt('2026-12-31T10:00:30+07:00');
+    expect(sent).toEqual([
+      { day: 1, title: 'Сертификат на массаж', date: '2027-01-01', kind: 'eve' },
+    ]);
+
+    // Idempotent on repeat tick
+    await tickAt('2026-12-31T11:00:00+07:00');
+    expect(sent).toHaveLength(1);
+
+    // Day X before 10:00 -> still 1; at 10:00 -> sends 'day'
+    await tickAt('2027-01-01T09:59:59+07:00');
+    expect(sent).toHaveLength(1);
+    await tickAt('2027-01-01T10:00:00+07:00');
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual({
+      day: 1,
+      title: 'Сертификат на массаж',
+      date: '2027-01-01',
+      kind: 'day',
+    });
+
+    // Day after -> nothing
+    await tickAt('2027-01-02T10:00:00+07:00');
+    expect(sent).toHaveLength(2);
+
+    // Reschedule on 2027-01-04 at 15:00 to 2027-01-05: skips same-day eve (after 10:00), fires day reminder on Jan 5
+    env.db.upsertActivation(1, '2027-01-05', '2027-01-04T15:00:00+07:00');
+    await tickAt('2027-01-04T15:05:00+07:00');
+    expect(sent).toHaveLength(2);
+    await tickAt('2027-01-05T10:00:00+07:00');
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toEqual({
+      day: 1,
+      title: 'Сертификат на массаж',
+      date: '2027-01-05',
+      kind: 'day',
+    });
 
     env.db.close();
   });

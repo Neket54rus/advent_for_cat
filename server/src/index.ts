@@ -45,7 +45,9 @@ async function main() {
   const stopScheduler = startScheduler({
     content,
     db,
+    tzOffset: config.tzOffset,
     notifyOwnerDoorUnlocked: bot.notifyOwnerDoorUnlocked,
+    notifyActivationReminder: bot.notifyActivationReminder,
     now: () => config.fakeNowMs ?? Date.now(),
   });
 
