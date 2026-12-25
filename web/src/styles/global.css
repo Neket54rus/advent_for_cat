@@ -365,6 +365,29 @@ button:focus-visible {
   box-shadow: none;
 }
 
+.secondary-btn {
+  width: 100%;
+  padding: 13px 20px;
+  border-radius: 999px;
+  background: rgba(58, 13, 31, 0.72);
+  border: 1.5px solid rgba(212, 175, 97, 0.55);
+  color: var(--gold-bright);
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 14.5px;
+  letter-spacing: 0.01em;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.secondary-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.secondary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .cta-caption {
   margin: 10px 8px 0;
   text-align: center;

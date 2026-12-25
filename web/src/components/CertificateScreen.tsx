@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import type { ActivationInfo, CertificateContent, Role } from '../api';
+import { PARTNER_DATE, type ActivationInfo, type CertificateContent, type Role } from '../api';
 import { formatDateRu } from '../dates';
 import { hapticImpact, isInsideTelegram } from '../tg';
 import { GiftCardFrame } from './GiftCardFrame';
@@ -24,6 +24,7 @@ export function CertificateScreen({
   const isOwner = role === 'owner';
   const isUsed = Boolean(isOwner && activation?.used);
   const scheduledFor = isOwner ? activation?.scheduledFor ?? null : null;
+  const isPartnerChoice = scheduledFor === PARTNER_DATE;
 
   return (
     <motion.section
@@ -118,8 +119,12 @@ export function CertificateScreen({
         >
           {scheduledFor && (
             <div className="scheduled-badge">
-              <span>📅</span>
-              <span>Запланировано на {formatDateRu(scheduledFor)}</span>
+              <span>{isPartnerChoice ? '✨' : '📅'}</span>
+              <span>
+                {isPartnerChoice
+                  ? 'Дату назначит он'
+                  : `Запланировано на ${formatDateRu(scheduledFor)}`}
+              </span>
             </div>
           )}
 
@@ -131,7 +136,11 @@ export function CertificateScreen({
               onActivate();
             }}
           >
-            {scheduledFor ? 'Изменить дату' : 'Активировать сертификат'}
+            {isPartnerChoice
+              ? 'Выбрать дату самой'
+              : scheduledFor
+                ? 'Изменить дату'
+                : 'Активировать сертификат'}
           </button>
 
           {!scheduledFor && (

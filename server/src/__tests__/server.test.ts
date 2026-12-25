@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { createApp, type Notifier } from '../app.js';
+import { createApp, formatActivationMessage, PARTNER_DATE, type Notifier } from '../app.js';
 import { verifyInitData } from '../auth.js';
 import { loadConfig, type Config } from '../config.js';
 import { parseContentJson } from '../content.js';
@@ -357,6 +357,32 @@ describe('PUT /api/days/:day/activation', () => {
       '2027-01-02',
     );
 
+    // Delegate choice to partner -> 200 with prevDate
+    const okPartner = await env.app.request('/api/days/1/activation', {
+      method: 'PUT',
+      headers: { ...env.authHeader(OWNER_ID), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: PARTNER_DATE }),
+    });
+    expect(okPartner.status).toBe(200);
+    expect(await okPartner.json()).toEqual({
+      day: 1,
+      activation: { scheduledFor: PARTNER_DATE, used: false },
+    });
+    expect(env.notifier.notifyActivation).toHaveBeenLastCalledWith(
+      'Сертификат на массаж',
+      PARTNER_DATE,
+      '2027-01-03',
+    );
+    expect(formatActivationMessage('Сертификат на массаж', PARTNER_DATE, null)).toContain(
+      'назначил ты',
+    );
+    expect(formatActivationMessage('Сертификат на массаж', PARTNER_DATE, '2027-01-03')).toContain(
+      '3 января',
+    );
+    expect(formatActivationMessage('Сертификат на массаж', '2027-01-04', PARTNER_DATE)).toContain(
+      '4 января',
+    );
+
     // Once marked used -> 400
     env.db.markUsed(1, new Date().toISOString());
     const afterUsed = await env.app.request('/api/days/1/activation', {
@@ -365,6 +391,12 @@ describe('PUT /api/days/:day/activation', () => {
       body: JSON.stringify({ date: '2027-01-04' }),
     });
     expect(afterUsed.status).toBe(400);
+    const partnerAfterUsed = await env.app.request('/api/days/1/activation', {
+      method: 'PUT',
+      headers: { ...env.authHeader(OWNER_ID), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date: PARTNER_DATE }),
+    });
+    expect(partnerAfterUsed.status).toBe(400);
 
     env.db.close();
   });

@@ -10,6 +10,7 @@ import { formatDateRu, isValidDateString, todayInTz } from './time.js';
 
 export type Role = 'owner' | 'admin' | 'guest';
 export type DoorState = 'locked' | 'ready' | 'opened';
+export const PARTNER_DATE = 'partner';
 
 export interface Notifier {
   notifyOpened(day: number, title: string): void;
@@ -311,21 +312,27 @@ export function createApp(deps: AppDeps) {
     }
 
     const date = (body as { date?: unknown } | null)?.date;
-    if (typeof date !== 'string' || !isValidDateString(date)) {
+    if (typeof date !== 'string') {
       return c.json({ error: 'invalid_date' }, 400);
     }
 
     const nowMs = getNow();
-    const today = todayInTz(nowMs, config.tzOffset);
-    const effectiveMin =
-      content.dateRange.min === 'today'
-        ? today
-        : content.dateRange.min > today
-          ? content.dateRange.min
-          : today;
+    if (date !== PARTNER_DATE) {
+      if (!isValidDateString(date)) {
+        return c.json({ error: 'invalid_date' }, 400);
+      }
 
-    if (date < effectiveMin || date > content.dateRange.max) {
-      return c.json({ error: 'date_out_of_range' }, 400);
+      const today = todayInTz(nowMs, config.tzOffset);
+      const effectiveMin =
+        content.dateRange.min === 'today'
+          ? today
+          : content.dateRange.min > today
+            ? content.dateRange.min
+            : today;
+
+      if (date < effectiveMin || date > content.dateRange.max) {
+        return c.json({ error: 'date_out_of_range' }, 400);
+      }
     }
 
     const { prevDate } = db.upsertActivation(dayNum, date, new Date(nowMs).toISOString());
@@ -391,7 +398,17 @@ export function formatActivationMessage(
   date: string,
   prevDate: string | null,
 ): string {
+  if (date === PARTNER_DATE) {
+    if (prevDate && prevDate !== PARTNER_DATE) {
+      return `✨ «${title}» — просит, чтобы дату назначил ты (было: ${formatDateRu(prevDate)})`;
+    }
+    return `✨ «${title}» — просит, чтобы дату назначил ты`;
+  }
+
   const formatted = formatDateRu(date);
+  if (prevDate === PARTNER_DATE) {
+    return `📅 «${title}» — запланировано на ${formatted} (раньше просила назначить тебя)`;
+  }
   if (prevDate && prevDate !== date) {
     return `📅 «${title}» — запланировано на ${formatted} (было: ${formatDateRu(prevDate)})`;
   }

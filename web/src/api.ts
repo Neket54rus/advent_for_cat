@@ -1,6 +1,7 @@
 import { getInitData } from './tg';
 
 export type Role = 'owner' | 'admin' | 'guest';
+export const PARTNER_DATE = 'partner';
 
 export interface CertificateContent {
   type: 'certificate';

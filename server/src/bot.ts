@@ -1,5 +1,5 @@
 import { Bot, InlineKeyboard } from 'grammy';
-import { computeDoorState, formatActivationMessage, type Notifier } from './app.js';
+import { computeDoorState, formatActivationMessage, PARTNER_DATE, type Notifier } from './app.js';
 import type { Config } from './config.js';
 import type { LoadedContent } from './content.js';
 import type { AdventDb } from './db.js';
@@ -82,9 +82,12 @@ export function createBot(deps: {
         let extra = '';
         if (day.type === 'certificate') {
           if (act?.used) {
-            extra = act.scheduledFor
-              ? ` · ✅ использован (дата: ${formatDateRu(act.scheduledFor)})`
-              : ' · ✅ использован';
+            extra =
+              act.scheduledFor && act.scheduledFor !== PARTNER_DATE
+                ? ` · ✅ использован (дата: ${formatDateRu(act.scheduledFor)})`
+                : ' · ✅ использован';
+          } else if (act?.scheduledFor === PARTNER_DATE) {
+            extra = ' · ✨ ждёт, пока ты назначишь дату';
           } else if (act?.scheduledFor) {
             extra = ` · 📅 ${formatDateRu(act.scheduledFor)}`;
           } else {

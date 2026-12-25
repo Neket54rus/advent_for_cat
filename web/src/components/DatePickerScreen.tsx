@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import confetti from 'canvas-confetti';
-import type { CertificateContent } from '../api';
+import { PARTNER_DATE, type CertificateContent } from '../api';
 import { formatDateRu, MONTHS_NOMINATIVE, parseYearMonth, toIsoDate } from '../dates';
 import { hapticNotification, hapticSelection, isInsideTelegram } from '../tg';
 
@@ -24,15 +24,18 @@ export function DatePickerScreen({
   onBack,
   onConfirm,
 }: DatePickerScreenProps) {
+  const isAlreadyPartner = initialDate === PARTNER_DATE;
+  const initialIso = initialDate && !isAlreadyPartner ? initialDate : null;
   const minYm = parseYearMonth(dateRange.min);
   const maxYm = parseYearMonth(dateRange.max);
-  const initialYm = initialDate ? parseYearMonth(initialDate) : minYm;
+  const initialYm = initialIso ? parseYearMonth(initialIso) : minYm;
 
   const [viewYear, setViewYear] = useState(initialYm.year);
   const [viewMonth, setViewMonth] = useState(initialYm.month);
-  const [selected, setSelected] = useState<string | null>(initialDate);
-  const [saving, setSaving] = useState(false);
+  const [selected, setSelected] = useState<string | null>(initialIso);
+  const [savingMode, setSavingMode] = useState<'date' | 'partner' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const saving = savingMode !== null;
 
   const canPrev =
     viewYear > minYm.year || (viewYear === minYm.year && viewMonth > minYm.month);
@@ -68,12 +71,12 @@ export function DatePickerScreen({
     hapticSelection();
   };
 
-  const handleSave = async () => {
-    if (!selected || saving) return;
-    setSaving(true);
+  const submitChoice = async (value: string, mode: 'date' | 'partner') => {
+    if (saving) return;
+    setSavingMode(mode);
     setError(null);
-    const ok = await onConfirm(selected);
-    setSaving(false);
+    const ok = await onConfirm(value);
+    setSavingMode(null);
 
     if (ok) {
       hapticNotification('success');
@@ -87,7 +90,7 @@ export function DatePickerScreen({
       }
     } else {
       hapticNotification('error');
-      setError('Не удалось сохранить дату. Попробуй ещё раз.');
+      setError('Не удалось сохранить выбор. Попробуй ещё раз.');
     }
   };
 
@@ -178,18 +181,31 @@ export function DatePickerScreen({
         </p>
       )}
 
-      <div style={{ marginTop: 'auto' }}>
+      <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
         <button
           type="button"
           className="primary-btn"
           disabled={!selected || saving}
-          onClick={() => void handleSave()}
+          onClick={() => selected && void submitChoice(selected, 'date')}
         >
-          {saving
+          {savingMode === 'date'
             ? 'Сохраняем…'
             : selected
               ? `Выбрать ${formatDateRu(selected)}`
               : 'Выбери дату'}
+        </button>
+
+        <button
+          type="button"
+          className="secondary-btn"
+          disabled={saving || isAlreadyPartner}
+          onClick={() => void submitChoice(PARTNER_DATE, 'partner')}
+        >
+          {savingMode === 'partner'
+            ? 'Отправляем…'
+            : isAlreadyPartner
+              ? 'Уже назначит он ✨'
+              : 'Пусть назначит сам ✨'}
         </button>
       </div>
     </motion.section>
