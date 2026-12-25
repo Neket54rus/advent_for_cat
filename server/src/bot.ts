@@ -7,6 +7,18 @@ import { formatDateRu, isValidDateString, todayInTz } from './time.js';
 
 const EARLY_ATTEMPT_COOLDOWN_MS = 10 * 60 * 1000;
 
+const DEFAULT_COMMANDS = [
+  { command: 'start', description: 'Открыть адвент-календарь' },
+];
+
+const ADMIN_COMMANDS = [
+  { command: 'status', description: 'Статус дверец и выбранных дат' },
+  { command: 'date', description: 'Назначить дату: /date N YYYY-MM-DD' },
+  { command: 'used', description: 'Пометить использованным: /used N' },
+  { command: 'reset', description: 'Сбросить все данные (/reset confirm)' },
+  { command: 'help', description: 'Шпаргалка по командам админа' },
+];
+
 export type AdminDateResult =
   | { ok: false; error: string }
   | { ok: true; day: number; title: string; date: string; prevDate: string | null };
@@ -88,10 +100,25 @@ export function createBot(deps: {
       });
   };
 
+  const syncAdminCommands = async () => {
+    try {
+      await bot.api.setMyCommands(ADMIN_COMMANDS, {
+        scope: { type: 'chat', chat_id: config.adminTgId },
+      });
+    } catch (err) {
+      console.warn(
+        '[bot] setMyCommands for admin failed:',
+        err instanceof Error ? err.message : err,
+      );
+    }
+  };
+
   bot.command('start', async (ctx) => {
     if (ctx.from) {
       const isNew = db.upsertSubscriber(ctx.from.id, new Date(getNow()).toISOString());
-      if (ctx.from.id !== config.adminTgId) {
+      if (ctx.from.id === config.adminTgId) {
+        void syncAdminCommands();
+      } else {
         const name = [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(' ') || 'Без имени';
         const handle = ctx.from.username ? `@${ctx.from.username}` : 'без username';
         const isOwner = ctx.from.id === config.ownerTgId;
@@ -106,6 +133,19 @@ export function createBot(deps: {
     await ctx.reply('✨ Адвент-календарь ждёт тебя! Нажми кнопку ниже, чтобы открыть:', {
       reply_markup: webAppKeyboard(),
     });
+  });
+
+  bot.command('help', async (ctx) => {
+    if (ctx.from?.id !== config.adminTgId) return;
+    await ctx.reply(
+      [
+        '🛠 Команды админа:',
+        '/status — статус дверец и выбранных дат',
+        '/date N YYYY-MM-DD — назначить дату сертификату (пример: /date 1 2027-01-05)',
+        '/used N — пометить сертификат использованным (пример: /used 1)',
+        '/reset confirm — очистить все открытия, даты и уведомления',
+      ].join('\n'),
+    );
   });
 
   bot.command('status', async (ctx) => {
@@ -293,6 +333,16 @@ export function createBot(deps: {
           err instanceof Error ? err.message : err,
         );
       }
+
+      try {
+        await bot.api.setMyCommands(DEFAULT_COMMANDS);
+      } catch (err) {
+        console.warn(
+          '[bot] setMyCommands default failed:',
+          err instanceof Error ? err.message : err,
+        );
+      }
+      await syncAdminCommands();
 
       pollingStarted = true;
       void bot
